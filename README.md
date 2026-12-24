@@ -1,69 +1,77 @@
 # eml-sr
 
-Trainable EML (Exp-Minus-Log) trees for gradient-based symbolic regression in Rust.
+Fits small expression trees built from a single operator, `exp(x) - ln(y)`, to a set of data points using gradient descent. Written in Rust on top of [Candle](https://github.com/huggingface/candle), a machine learning library for Rust.
 
-This project implements the trainable-circuit architecture from
-[Odrzywołek, *All elementary functions from a single operator*, arXiv:2603.21852](https://arxiv.org/abs/2603.21852):
+## What it does
 
-- Every internal node is the single binary operator
+Symbolic regression means finding a mathematical expression that matches a set of input/output pairs, rather than fitting fixed coefficients to a chosen shape. This crate searches over trees of one operator:
 
-  ```text
-  eml(x, y) = exp(x) - ln(y)
-  ```
+```text
+eml(x, y) = exp(x) - ln(y)
+```
 
-- Each node input is a learnable softmax-weighted mixture of three sources:
-  the constant `1`, the input variable `x`, and the output of a child sub-tree.
-- Parameters are optimized with AdamW via [Candle](https://github.com/huggingface/candle).
-- After training, selectors are snapped to one-hot values and the tree is
-  pretty-printed as a symbolic expression.
+- Every internal node applies that single binary operator.
+- Each node input is a learnable mixture, weighted by a softmax (a function that turns a vector of numbers into non-negative weights that sum to 1), over three sources: the constant `1`, the input variable `x`, and the output of a child sub-tree.
+- The mixture weights and node parameters are optimized with AdamW, an optimizer variant of Adam that applies weight decay separately from the gradient step. The loss is MSE (mean squared error) between the tree output and the target values.
+- After training, the soft mixture weights are snapped to one-hot values, meaning each input keeps only its single largest weight. This step is called hardening; it turns the differentiable tree into a plain symbolic expression that can be printed.
 
-> **Scope note:** This implementation uses real-valued arithmetic.  The paper
-> uses complex intermediates to derive trigonometric functions; that extension
-> is left for future work.  The current crate demonstrates the core
-> gradient-based symbolic-regression pipeline on real elementary functions.
+Because the whole tree is differentiable, the search is gradient based rather than a random search over expression strings.
+
+## Scope
+
+The implementation uses real-valued arithmetic only. There are no complex intermediates, so no trigonometric functions are produced.
+
+## Prerequisites
+
+A Rust toolchain new enough for Cargo edition 2024 (see `edition` in `Cargo.toml`). The default device is the CPU; no GPU feature is enabled by default.
 
 ## Quick start
 
-```bash
-# Fit a tree to a CSV with columns x and y
-cargo run --bin eml-sr-cli -- train data.csv --depth 2 --epochs 3000 --seeds 5
+Run one of the example programs, each of which fits a tree to a known target function and prints the recovered expression:
 
-# Or run an example
+```bash
 cargo run --example recover_exp
 cargo run --example recover_e_minus_log
 cargo run --example recover_constant
 ```
 
-## Library API
+There is also a command line tool driven by a CSV file of data points:
 
-```rust
-use candle_core::Device;
-use eml_sr::Trainer;
-
-let xs: Vec<f64> = vec![-1.0, 0.0, 1.0];
-let ys: Vec<f64> = xs.iter().map(|x| x.exp()).collect();
-
-let result = Trainer::new(2)?
-    .lr(1e-2)
-    .epochs(3000)
-    .seeds(5)
-    .device(Device::Cpu)
-    .fit(&xs, &ys)?;
-
-println!("{}", result.expr);
+```bash
+cargo run --bin eml-sr-cli -- --help
 ```
+
+The help output lists the subcommands, flags, and expected input format for your version of the crate.
+
+## Use as a library
+
+Add the crate to your `Cargo.toml`:
+
+```toml
+[dependencies]
+eml-sr = "0.1"
+```
+
+The public API is in `src/lib.rs`, and the generated documentation is published at <https://docs.rs/eml-sr>. The three example programs under `examples/` are the most direct way to see how the training entry points are called.
 
 ## Project layout
 
 ```text
 src/
-  lib.rs          public API
-  tree.rs         EML tree, parameter layout, forward evaluation
-  params.rs       parameter counts and initialization
-  train.rs        AdamW training loop and hardening
-  expr.rs         snapped expression AST, simplification, display
+  lib.rs             public API
+  tree.rs            EML tree, parameter layout, forward evaluation
+  params.rs          parameter counts and initialization
+  train.rs           AdamW training loop and hardening
+  expr.rs            hardened expression AST, simplification, display
+  error.rs           crate error types
   bin/
-    eml-sr-cli.rs CSV-driven command-line tool
+    eml-sr-cli.rs    CSV-driven command line tool
+examples/
+  recover_exp.rs
+  recover_e_minus_log.rs
+  recover_constant.rs
+tests/
+  recovery.rs        integration tests for fit quality
 ```
 
 ## Tests
@@ -72,10 +80,7 @@ src/
 cargo test
 ```
 
-The integration tests verify that the trainable circuit fits several shallow
-EML targets with low MSE.  Exact symbolic recovery from random initialization
-is probabilistic; the paper reports ~100% success at depth 2 and ~25% at
-depths 3–4.
+The integration tests in `tests/recovery.rs` check that the trainable tree fits several shallow EML targets with low MSE. Recovery of the exact expression from a random initialization is probabilistic, so results vary between runs.
 
 ## License
 
