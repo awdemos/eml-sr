@@ -1,5 +1,7 @@
 # eml-sr
 
+[![Sponsor on GitHub](https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/awdemos)
+
 Fits small expression trees built from a single operator, `exp(x) - ln(y)`, to a set of data points using gradient descent. Written in Rust on top of [Candle](https://github.com/huggingface/candle), a machine learning library for Rust.
 
 ## What it does
